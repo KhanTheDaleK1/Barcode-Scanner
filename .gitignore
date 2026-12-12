@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Local runtime cache & secrets
+data/
+.env
+*.log
+
+# OS & Project Metadata
+.DS_Store
+GEMINI.md

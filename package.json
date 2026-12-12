@@ -1,0 +1,22 @@
+{
+  "name": "aurascan-barcode-scanner",
+  "version": "1.0.0",
+  "description": "AuraScan Barcode Scanner PWA with Express metadata proxy and local caching",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check public/app.js && node --check public/sw.js"
+  },
+  "keywords": [
+    "barcode",
+    "pwa",
+    "scanner",
+    "express"
+  ],
+  "author": "Evan Beechem",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.2.1"
+  }
+}

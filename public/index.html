@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0d0d1e">
+  <meta name="description" content="AuraScan - A premium progressive web app barcode scanner for books, movies, music, and more. Instant metadata lookup.">
+  
+  <title>AuraScan — Premium Media Barcode Scanner</title>
+  
+  <!-- Manifest for PWA -->
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- CSS Stylesheet -->
+  <link rel="stylesheet" href="/styles.css">
+  
+  <!-- HTML5 QR Code Library -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  
+  <!-- Main Application Logic -->
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-container">
+    
+    <!-- Background glow effects -->
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+    
+    <header class="app-header">
+      <div class="logo">
+        <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 5h2M3 9h3M3 13h1M3 17h2M21 5h-2M21 9h-3M21 13h-1M21 17h-2M7 5v14M10 5v14M13 5v14M16 5v14" />
+        </svg>
+        <h1>Aura<span>Scan</span></h1>
+      </div>
+      <div class="header-actions">
+        <button id="install-btn" class="btn btn-secondary btn-icon hidden" title="Install AuraScan">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+          </svg>
+          <span>Install</span>
+        </button>
+        <span class="pwa-badge" id="pwa-status">Offline Ready</span>
+      </div>
+    </header>
+
+    <main class="app-main">
+      
+      <!-- Left column: Scanner Control Panel -->
+      <section class="panel-section scanner-panel">
+        <div class="card glass">
+          <div class="card-header">
+            <h2>Scan Barcode</h2>
+            <div class="status-indicator-container">
+              <span class="pulse-indicator" id="scanner-pulse"></span>
+              <span id="scan-status-text">Scanner Offline</span>
+            </div>
+          </div>
+          
+          <div class="viewfinder-container">
+            <!-- Cam Viewfinder -->
+            <div id="reader" class="scanner-viewfinder"></div>
+            
+            <!-- Custom scanner visual overlays -->
+            <div class="scanner-overlay" id="scanner-overlay">
+              <div class="scan-laser"></div>
+              <div class="corner-borders">
+                <div class="corner top-left"></div>
+                <div class="corner top-right"></div>
+                <div class="corner bottom-left"></div>
+                <div class="corner bottom-right"></div>
+              </div>
+              <div class="overlay-prompt">
+                <p>Align barcode inside the box</p>
+              </div>
+            </div>
+
+            <!-- Fallback View when scanner is stopped -->
+            <div class="scanner-fallback" id="scanner-fallback">
+              <div class="fallback-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </div>
+              <button id="start-scan-btn" class="btn btn-primary btn-large">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon">
+                  <path d="M23 12a11 11 0 1 1-22 0 11 11 0 0 1 22 0z"/>
+                  <path d="M10 8l6 4-6 4V8z"/>
+                </svg>
+                Activate Camera
+              </button>
+            </div>
+          </div>
+
+          <div class="scanner-controls">
+            <div class="input-group">
+              <label for="camera-select">Select Camera</label>
+              <select id="camera-select" class="custom-select" disabled>
+                <option value="">Detecting cameras...</option>
+              </select>
+            </div>
+            
+            <div class="control-buttons">
+              <button id="stop-scan-btn" class="btn btn-danger hidden">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon">
+                  <rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>
+                </svg>
+                Stop Camera
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Manual Lookup Card -->
+        <div class="card glass lookup-card">
+          <div class="tab-header">
+            <button class="tab-btn active" id="tab-barcode">By Barcode</button>
+            <button class="tab-btn" id="tab-title">By Title</button>
+          </div>
+          
+          <!-- Barcode Form (default visible) -->
+          <form id="manual-lookup-form" class="lookup-form">
+            <div class="input-with-button">
+              <input type="text" id="manual-barcode-input" placeholder="Enter barcode digits (ISBN/UPC/EAN)" pattern="[0-9a-zA-Z_]{5,40}" required autocomplete="off" inputmode="numeric">
+              <button type="submit" class="btn btn-primary" id="lookup-submit-btn">
+                <span>Look Up</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon btn-arrow">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+              </button>
+            </div>
+            <p class="field-hint">Usually a 10 or 13-digit number (books) or a 12-digit number (music/movies).</p>
+          </form>
+
+          <!-- Title Search Form (hidden by default) -->
+          <form id="title-search-form" class="lookup-form hidden">
+            <div class="search-form-grid">
+              <input type="text" id="title-query-input" placeholder="Enter title (e.g. Fight Club, Daft Punk)" required autocomplete="off">
+              <div class="search-controls-row">
+                <select id="title-type-select" class="custom-select" style="padding: 0.5rem 0.75rem; font-size: 0.85rem; flex-grow: 1;">
+                  <option value="all">All Media</option>
+                  <option value="book">Books</option>
+                  <option value="movie">Movies</option>
+                  <option value="music">Music</option>
+                </select>
+                <button type="submit" class="btn btn-primary" id="search-submit-btn" style="padding: 0.5rem 1rem;">
+                  <span>Search</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Search Results Container -->
+          <div id="search-results-container" class="search-results-list hidden">
+            <div class="divider" style="margin: 1rem 0 0.75rem;"></div>
+            <h4>Search Results</h4>
+            <ul id="search-results-list" class="results-ul">
+              <!-- Dynamically populated -->
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right column: Details / History -->
+      <section class="panel-section info-panel">
+        
+        <!-- Results panel (dynamic) -->
+        <div id="result-placeholder" class="card glass empty-card">
+          <div class="empty-state">
+            <div class="empty-icon animate-float">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                <line x1="12" y1="22.08" x2="12" y2="12" />
+              </svg>
+            </div>
+            <h3>Scan a barcode to view info</h3>
+            <p>Use the camera viewfinder or enter a barcode digits manually to lookup book, movie, music, or product details.</p>
+          </div>
+        </div>
+
+        <!-- Scanning Loader (shown during fetches) -->
+        <div id="result-loader" class="card glass loader-card hidden">
+          <div class="scanner-loading-spinner"></div>
+          <h3>Retrieving Metadata</h3>
+          <p id="loader-status-msg">Searching global databases...</p>
+        </div>
+
+        <!-- Metadata Result Card (hidden by default) -->
+        <article id="result-card" class="card glass details-card hidden">
+          <!-- Backdrop image element for movie background art -->
+          <div id="media-backdrop" class="details-backdrop"></div>
+          <!-- Main details block -->
+          <div class="details-layout">
+            <div class="media-cover-container">
+              <img id="media-cover" src="" alt="Media Cover Artwork" class="media-cover">
+              <div id="media-cover-fallback" class="cover-fallback hidden">
+                <span id="fallback-media-icon">📚</span>
+              </div>
+            </div>
+            
+            <div class="media-text-info">
+              <div class="media-type-badge-container">
+                <span id="media-type-badge" class="badge">Book</span>
+                <span id="media-source-badge" class="badge badge-outline">Open Library</span>
+              </div>
+              
+              <h2 id="media-title">The Title of the Media</h2>
+              <p class="media-subtitle" id="media-subtitle"></p>
+              
+              <div class="meta-field">
+                <span class="meta-label" id="media-creator-label">Creator</span>
+                <span class="meta-value" id="media-creator">Jane Doe</span>
+              </div>
+              
+              <div class="meta-row-grid">
+                <div class="meta-field">
+                  <span class="meta-label">Publisher</span>
+                  <span class="meta-value" id="media-publisher">Universal</span>
+                </div>
+                <div class="meta-field">
+                  <span class="meta-label">Released</span>
+                  <span class="meta-value" id="media-release-date">2023</span>
+                </div>
+              </div>
+              
+              <div class="meta-field">
+                <span class="meta-label">Barcode</span>
+                <span class="meta-value code-font" id="media-barcode">1234567890</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Description and expandable sections -->
+          <div class="details-extended">
+            <div class="divider"></div>
+            
+            <div class="detail-section">
+              <h4>Description</h4>
+              <p id="media-description" class="description-text">No description available for this item.</p>
+            </div>
+
+            <!-- Dynamic details loaded per item type -->
+            <div id="dynamic-extra-info" class="detail-section">
+              <!-- Content filled dynamically in JS -->
+            </div>
+          </div>
+        </article>
+
+        <!-- History Card -->
+        <div class="card glass history-card">
+          <div class="card-header">
+            <h3>Scanning History</h3>
+            <button id="clear-history-btn" class="btn btn-text btn-small hidden">Clear All</button>
+          </div>
+          <div class="history-list-container">
+            <ul class="history-list" id="history-list">
+              <!-- Empty state default -->
+              <li class="history-empty" id="history-empty-msg">No recently scanned items.</li>
+            </ul>
+          </div>
+        </div>
+
+      </section>
+
+    </main>
+
+    <footer class="app-footer">
+      <p>&copy; 2026 AuraScan. Powered by Open Library and UPCitemdb. Designed for premium media cataloging.</p>
+    </footer>
+  </div>
+</body>
+</html>

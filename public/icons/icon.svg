@@ -1,0 +1,58 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Dark gradient background for maskable icon -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d0d26" />
+      <stop offset="100%" stop-color="#04040a" />
+    </linearGradient>
+    
+    <!-- Neon logo gradient -->
+    <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f2fe" />
+      <stop offset="100%" stop-color="#8e2de2" />
+    </linearGradient>
+
+    <!-- Laser line gradient -->
+    <linearGradient id="laserGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00f2fe" stop-opacity="0" />
+      <stop offset="50%" stop-color="#00f2fe" stop-opacity="1" />
+      <stop offset="100%" stop-color="#00f2fe" stop-opacity="0" />
+    </linearGradient>
+
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <!-- Outer Ring (Camera Frame) -->
+  <rect x="70" y="70" width="372" height="372" rx="48" stroke="url(#logoGrad)" stroke-width="6" opacity="0.25" />
+  
+  <!-- Target Corner Indicators -->
+  <path d="M 90 140 L 90 90 L 140 90" stroke="#00f2fe" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 422 140 L 422 90 L 372 90" stroke="#00f2fe" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 90 372 L 90 422 L 140 422" stroke="#00f2fe" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 422 372 L 422 422 L 372 422" stroke="#00f2fe" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Barcode Lines -->
+  <g fill="url(#logoGrad)" opacity="0.85">
+    <rect x="140" y="160" width="12" height="192" rx="4" />
+    <rect x="164" y="160" width="24" height="192" rx="4" />
+    <rect x="200" y="160" width="8" height="192" rx="4" />
+    <rect x="220" y="160" width="32" height="192" rx="4" />
+    <rect x="264" y="160" width="16" height="192" rx="4" />
+    <rect x="292" y="160" width="8" height="192" rx="4" />
+    <rect x="312" y="160" width="24" height="192" rx="4" />
+    <rect x="348" y="160" width="12" height="192" rx="4" />
+    <rect x="368" y="160" width="8" height="192" rx="4" />
+  </g>
+
+  <!-- Glowing Laser Line -->
+  <rect x="90" y="250" width="332" height="12" rx="6" fill="url(#laserGrad)" filter="url(#glow)" />
+</svg>
