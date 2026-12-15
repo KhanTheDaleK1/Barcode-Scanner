@@ -212,7 +212,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           };
 
           try {
-            const omdbRes = await fetch(`http://www.omdbapi.com/?t=${encodeURIComponent(result.title)}&apikey=${OMDB_API_KEY}`);
+              const omdbRes = await fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(result.title)}&apikey=${OMDB_API_KEY}`);
             if (omdbRes.ok) {
               const omdbData = await omdbRes.json();
               if (omdbData.Response === 'True') {
@@ -483,7 +483,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
               
               const [tmdbSearchRes, omdbRes] = await Promise.all([
                 fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(searchTitle)}&api_key=${TMDB_API_KEY}`),
-                fetch(`http://www.omdbapi.com/?t=${encodeURIComponent(searchTitle)}&apikey=${OMDB_API_KEY}`)
+                fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(searchTitle)}&apikey=${OMDB_API_KEY}`)
               ]);
 
               let tmdbDetails = null;
@@ -616,7 +616,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           let tmdbSearchRes = await fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(movieSearchTitle)}&api_key=${TMDB_API_KEY}`);
           let tmdbSearchData = tmdbSearchRes.ok ? await tmdbSearchRes.json() : null;
           
-          let omdbRes = await fetch(`http://www.omdbapi.com/?t=${encodeURIComponent(movieSearchTitle)}&apikey=${OMDB_API_KEY}`);
+          let omdbRes = await fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(movieSearchTitle)}&apikey=${OMDB_API_KEY}`);
           let omdbData = omdbRes.ok ? await omdbRes.json() : null;
 
           // Retry with first 5 words if no results found
