@@ -2,6 +2,11 @@
 
 A premium, progressive web app (PWA) barcode scanner for books, movies, CDs, vinyls, and other products. It features real-time camera scanning, manual search, structured metadata cataloging, search caching, offline support, haptic sound synthesis, and a sleek glassmorphic dark-mode UI.
 
+## Key Improvements (Iteration 3)
+- **Robust Offline PWA Caching**: Upgraded Service Worker (`sw.js`) to `aurascan-v2` with dedicated `RUNTIME_CACHE` for dynamic API responses, ensuring scanned items remain viewable even without internet. Includes intelligent network-first strategies for APIs and cache-first for static assets.
+- **Advanced History Search**: Added a real-time filterable search bar to the "Scanning History" panel, allowing users to quickly find previously scanned items by title or barcode.
+- **Enhanced Reliability**: Implemented comprehensive testing in `test.js` covering both barcode sanitization and the new history filtering logic, verified with `npm test`.
+
 ## Tech Stack
 - **Backend**: Node.js & Express (API Proxy, Rate-Limiting Mitigation, Disk Caching)
 - **Frontend**: Vanilla HTML5, CSS3, & ES Modules
@@ -20,39 +25,35 @@ A premium, progressive web app (PWA) barcode scanner for books, movies, CDs, vin
 │   │   ├── icon.svg       # Scalable SVG master logo
 │   │   ├── icon-192.png   # PWA Launcher icon 192x192
 │   │   ├── icon-512.png   # PWA Launcher icon 512x512
-│   │   ├── ...            # Maskable icons
-│   ├── app.js             # PWA initialization, camera handling, audio, history
-│   ├── index.html         # Main web page structure & layout
+│   ├── app.js             # PWA initialization, camera handling, audio, history (with filter)
+│   ├── index.html         # Main web page structure & layout (updated UI)
 │   ├── manifest.json      # PWA App Manifest
-│   ├── sw.js              # Service Worker for offline asset caching
+│   ├── sw.js              # Service Worker (enhanced v2 caching)
 │   └── styles.css         # Glassmorphic dark-mode CSS styles
 ├── package.json           # Node configuration & scripts
-└── server.js              # Express server & API proxy
+├── server.js              # Express server & API proxy
+└── test.js                # Unit tests
 ```
 
 ## Running the Application Locally
-
 1. **Install Dependencies**:
-   Ensure you have Node.js (v18+) installed. In the project root, run:
    ```bash
    npm install
    ```
-
 2. **Start the Server**:
-   Run the application locally:
    ```bash
    npm start
    ```
-   The application will be live at **`http://localhost:3000`**.
-
-3. **Open in Browser/Mobile**:
-   - For camera access, browsers require a secure connection (`https://`) or a local loopback (`http://localhost` or `http://127.0.0.1`).
-   - If testing on a mobile device on the same local network, serve it over HTTPS or expose localhost using a tool like `ngrok`.
+   The application will be live at `http://localhost:3000`.
+3. **Run Tests**:
+   ```bash
+   npm test
+   ```
 
 ## Features Walkthrough
 - **Real-Time Camera Scan**: Automatically scans standard EAN/UPC/ISBN formats. Focuses with a moving neon laser target.
-- **Manual Input Fallback**: Look up items manually if your camera isn't accessible or is disabled.
-- **Smart Cascade APIs**: Automatically detects ISBN lengths to lookup Open Library first (avoiding commercial trial limits), and falls back to UPCitemdb.
-- **Persistent Local History**: Scanned items are stored in your browser's `localStorage` for offline viewing.
-- **Haptic feedback**: Generates standard audio chirps/vibrations on scans using modern browser audio synthesizers.
+- **Manual Input Fallback**: Look up items manually if your camera isn't accessible.
+- **Smart Cascade APIs**: Automatically detects ISBN lengths to lookup Open Library first, falling back to UPCitemdb.
+- **Persistent & Searchable Local History**: Scanned items are stored in your browser's `localStorage` for offline viewing, now fully filterable via the history search bar.
+- **Haptic feedback**: Generates standard audio chirps/vibrations on scans.
 - **Installable PWA**: Click "Install" in the header to install the web app on your home screen or desktop.

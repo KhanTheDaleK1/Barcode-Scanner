@@ -554,12 +554,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     localStorage.setItem('aurascan_history', JSON.stringify(history));
-    renderHistory();
+    const searchInput = document.getElementById('history-search-input');
+    renderHistory(searchInput ? searchInput.value.trim() : '');
   }
 
-  function renderHistory() {
-    if (history.length === 0) {
-      historyList.innerHTML = '<li class="history-empty" id="history-empty-msg">No recently scanned items.</li>';
+  function renderHistory(filter = '') {
+    const filteredHistory = filter 
+      ? history.filter(item => item.title.toLowerCase().includes(filter.toLowerCase()) || item.barcode.includes(filter))
+      : history;
+
+    if (filteredHistory.length === 0) {
+      historyList.innerHTML = filter ? '<li class="history-empty">No matching items found.</li>' : '<li class="history-empty" id="history-empty-msg">No recently scanned items.</li>';
       clearHistoryBtn.classList.add('hidden');
       return;
     }
@@ -567,7 +572,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearHistoryBtn.classList.remove('hidden');
     historyList.innerHTML = '';
 
-    history.forEach((item, index) => {
+    filteredHistory.forEach((item) => {
       const li = document.createElement('li');
       li.className = 'history-item';
       
@@ -586,7 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <span>${item.date} • ${item.timestamp}</span>
           </span>
         </div>
-        <button class="history-delete-btn" title="Remove scan" data-index="${index}">
+        <button class="history-delete-btn" title="Remove scan">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 1rem; height: 1rem;">
             <polyline points="3 6 5 6 21 6"></polyline>
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -605,9 +610,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const deleteBtn = li.querySelector('.history-delete-btn');
       deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        history.splice(index, 1);
-        localStorage.setItem('aurascan_history', JSON.stringify(history));
-        renderHistory();
+        // find index in original history array
+        const originalIndex = history.findIndex(h => h === item);
+        if (originalIndex !== -1) {
+            history.splice(originalIndex, 1);
+            localStorage.setItem('aurascan_history', JSON.stringify(history));
+            const searchInput = document.getElementById('history-search-input');
+            renderHistory(searchInput ? searchInput.value.trim() : '');
+        }
       });
 
       historyList.appendChild(li);
