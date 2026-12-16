@@ -42,6 +42,12 @@ let cache = {};
 if (fs.existsSync(CACHE_FILE)) {
   try {
     cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+    for (const entry of Object.values(cache)) {
+      const url = entry?.extra?.openLibraryUrl;
+      if (typeof url === 'string' && url.startsWith('http://')) {
+        entry.extra.openLibraryUrl = 'https://' + url.slice(7);
+      }
+    }
   } catch (err) {
     console.error('Failed to parse cache file, starting fresh:', err);
     cache = {};
