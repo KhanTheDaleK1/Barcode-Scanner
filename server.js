@@ -10,6 +10,18 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const TMDB_API_KEY = process.env.TMDB_API_KEY || '';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || '';
+const DEBUG = process.env.DEBUG;
+function debugLog(...args) { if (DEBUG) console.log(...args); }
+const UPSTREAM_TIMEOUT_MS = 8000;
+const SCRAPER_TIMEOUT_MS = 5000;
+// Wrap fetch with an AbortController timeout so a hung upstream cannot hang a request forever.
+function fetchWithTimeout(url, options = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal })
+    .finally(() => clearTimeout(timer));
+}
+export { fetchWithTimeout, UPSTREAM_TIMEOUT_MS, SCRAPER_TIMEOUT_MS, DEBUG };
 
 export function sanitizeBarcode(input) {
   if (typeof input !== 'string') return '';
@@ -49,12 +61,12 @@ function saveCache() {
 async function resolveTitleFromSearchEngine(barcode) {
   const url = `https://html.duckduckgo.com/html/?q=${barcode}`;
   try {
-    console.log(`[Search Scraper] Fetching DuckDuckGo URL: ${url}`);
-    const res = await fetch(url, {
+    debugLog(`[Search Scraper] Fetching DuckDuckGo URL: ${url}`);
+    const res = await fetchWithTimeout(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'
       }
-    });
+    }, SCRAPER_TIMEOUT_MS);
 
     if (res.ok) {
       const html = await res.text();
@@ -68,7 +80,7 @@ async function resolveTitleFromSearchEngine(barcode) {
         titles.push(title);
       }
 
-      console.log(`[Search Scraper] Found ${titles.length} titles on DuckDuckGo.`);
+      debugLog(`[Search Scraper] Found ${titles.length} titles on DuckDuckGo.`);
 
       if (titles.length === 0) {
         console.warn(`[Search Scraper] No results found on DDG. HTML length: ${html.length}. Snippet: ${html.substring(0, 300).replace(/\s+/g, ' ')}`);
@@ -141,7 +153,7 @@ async function resolveTitleFromSearchEngine(barcode) {
       if (candidates.length === 0) {
         console.warn('[Search Scraper] No candidate titles passed the non-spam filters.');
         if (titles.length > 0) {
-          console.log(`[Search Scraper] Falling back to first scraped title: "${titles[0]}"`);
+          debugLog(`[Search Scraper] Falling back to first scraped title: "${titles[0]}"`);
           return titles[0];
         }
         return null;
@@ -149,7 +161,7 @@ async function resolveTitleFromSearchEngine(barcode) {
 
       // Sort by score descending
       candidates.sort((a, b) => b.score - a.score);
-      console.log('[Search Scraper] Top Candidates:', candidates.slice(0, 3).map(c => `[Score: ${c.score}] ${c.cleaned} (from: "${c.original}")`));
+      debugLog('[Search Scraper] Top Candidates:', candidates.slice(0, 3).map(c => `[Score: ${c.score}] ${c.cleaned} (from: "${c.original}")`));
       
       return candidates[0].cleaned;
     } else {
@@ -186,19 +198,19 @@ app.get('/api/lookup/:barcode', async (req, res) => {
 
   // Check cache first
   if (cache[barcode]) {
-    console.log(`[Cache Hit] Barcode ${barcode}`);
+    debugLog(`[Cache Hit] Barcode ${barcode}`);
     return res.json(cache[barcode]);
   }
 
-  console.log(`[Cache Miss] Querying APIs for barcode ${barcode}`);
+  debugLog(`[Cache Miss] Querying APIs for barcode ${barcode}`);
   
   try {
     // A. Handle TMDb Direct lookup (Movie searched by title)
     if (barcode.startsWith('tmdb_')) {
       try {
         const movieId = barcode.replace('tmdb_', '');
-        console.log(`[TMDb Direct] Querying Movie ID: ${movieId}`);
-        const tmdbDetailRes = await fetch(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
+        debugLog(`[TMDb Direct] Querying Movie ID: ${movieId}`);
+        const tmdbDetailRes = await fetchWithTimeout(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
         
         if (tmdbDetailRes.ok) {
           const tmdbDetails = await tmdbDetailRes.json();
@@ -225,7 +237,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           };
 
           try {
-              const omdbRes = await fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(result.title)}&apikey=${OMDB_API_KEY}`);
+              const omdbRes = await fetchWithTimeout(`https://www.omdbapi.com/?t=${encodeURIComponent(result.title)}&apikey=${OMDB_API_KEY}`);
             if (omdbRes.ok) {
               const omdbData = await omdbRes.json();
               if (omdbData.Response === 'True') {
@@ -252,8 +264,8 @@ app.get('/api/lookup/:barcode', async (req, res) => {
     if (barcode.startsWith('mb_')) {
       try {
         const mbid = barcode.replace('mb_', '');
-        console.log(`[MusicBrainz Direct] Querying Release ID: ${mbid}`);
-        const mbRes = await fetch(`https://musicbrainz.org/ws/2/release/${mbid}?fmt=json&inc=artist-credits+labels`, {
+        debugLog(`[MusicBrainz Direct] Querying Release ID: ${mbid}`);
+        const mbRes = await fetchWithTimeout(`https://musicbrainz.org/ws/2/release/${mbid}?fmt=json&inc=artist-credits+labels`, {
           headers: { 'User-Agent': 'AuraScan/1.0.0 (contact@example.com)' }
         });
         
@@ -262,7 +274,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           let thumbnail = '';
           
           try {
-            const caRes = await fetch(`https://coverartarchive.org/release/${mbid}`);
+            const caRes = await fetchWithTimeout(`https://coverartarchive.org/release/${mbid}`);
             if (caRes.ok) {
               const caData = await caRes.json();
               thumbnail = caData.images?.[0]?.image || '';
@@ -302,8 +314,8 @@ app.get('/api/lookup/:barcode', async (req, res) => {
     // 1. Try Book Lookup (Open Library) if it matches standard ISBN lengths (10 or 13)
     if (barcode.length === 10 || barcode.length === 13) {
       try {
-        console.log(`[Open Library] Querying ISBN: ${barcode}`);
-        const openLibraryRes = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${barcode}&jscmd=data&format=json`);
+        debugLog(`[Open Library] Querying ISBN: ${barcode}`);
+        const openLibraryRes = await fetchWithTimeout(`https://openlibrary.org/api/books?bibkeys=ISBN:${barcode}&jscmd=data&format=json`);
         
         if (openLibraryRes.ok) {
           const data = await openLibraryRes.json();
@@ -326,7 +338,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
               extra: {
                 pages: bookData.number_of_pages || null,
                 subjects: bookData.subjects?.map(s => s.name).slice(0, 5) || [],
-                openLibraryUrl: bookData.url || ''
+                openLibraryUrl: (bookData.url || '').replace(/^http:\/\//, 'https://')
               }
             };
             
@@ -342,8 +354,8 @@ app.get('/api/lookup/:barcode', async (req, res) => {
 
     // 2. Try Music Lookup (MusicBrainz Cascade) for general UPC/EAN barcodes
     try {
-      console.log(`[MusicBrainz Cascade] Querying barcode: ${barcode}`);
-      const mbRes = await fetch(`https://musicbrainz.org/ws/2/release?query=barcode:${barcode}&fmt=json`, {
+      debugLog(`[MusicBrainz Cascade] Querying barcode: ${barcode}`);
+      const mbRes = await fetchWithTimeout(`https://musicbrainz.org/ws/2/release?query=barcode:${barcode}&fmt=json`, {
         headers: { 'User-Agent': 'AuraScan/1.0.0 (contact@example.com)' }
       });
 
@@ -355,7 +367,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           let thumbnail = '';
 
           try {
-            const caRes = await fetch(`https://coverartarchive.org/release/${mbid}`);
+            const caRes = await fetchWithTimeout(`https://coverartarchive.org/release/${mbid}`);
             if (caRes.ok) {
               const caData = await caRes.json();
               thumbnail = caData.images?.[0]?.image || '';
@@ -394,8 +406,8 @@ app.get('/api/lookup/:barcode', async (req, res) => {
 
     // 2. Try UpcItemDb for general lookup (movies, music, fallback for books)
     try {
-      console.log(`[UpcItemDb] Querying UPC: ${barcode}`);
-      const upcRes = await fetch('https://api.upcitemdb.com/prod/trial/lookup', {
+      debugLog(`[UpcItemDb] Querying UPC: ${barcode}`);
+      const upcRes = await fetchWithTimeout('https://api.upcitemdb.com/prod/trial/lookup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -492,11 +504,11 @@ app.get('/api/lookup/:barcode', async (req, res) => {
                 .replace(/\s+/g, ' ')
                 .trim();
                 
-              console.log(`[Movie Enrichment] Querying TMDb & OMDb for: "${searchTitle}"`);
+              debugLog(`[Movie Enrichment] Querying TMDb & OMDb for: "${searchTitle}"`);
               
               const [tmdbSearchRes, omdbRes] = await Promise.all([
-                fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(searchTitle)}&api_key=${TMDB_API_KEY}`),
-                fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(searchTitle)}&apikey=${OMDB_API_KEY}`)
+                fetchWithTimeout(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(searchTitle)}&api_key=${TMDB_API_KEY}`),
+                fetchWithTimeout(`https://www.omdbapi.com/?t=${encodeURIComponent(searchTitle)}&apikey=${OMDB_API_KEY}`)
               ]);
 
               let tmdbDetails = null;
@@ -504,7 +516,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
                 const tmdbSearchData = await tmdbSearchRes.json();
                 if (tmdbSearchData.results && tmdbSearchData.results.length > 0) {
                   const movieId = tmdbSearchData.results[0].id;
-                  const tmdbDetailRes = await fetch(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
+                  const tmdbDetailRes = await fetchWithTimeout(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
                   if (tmdbDetailRes.ok) {
                     tmdbDetails = await tmdbDetailRes.json();
                   }
@@ -585,11 +597,11 @@ app.get('/api/lookup/:barcode', async (req, res) => {
     }
 
     // 4. CRITICAL FALLBACK: If UpcItemDb failed or was rate-limited, query DuckDuckGo search engine
-    console.log(`[Fallback] Querying search engine for barcode: ${barcode}`);
+    debugLog(`[Fallback] Querying search engine for barcode: ${barcode}`);
     try {
       const searchTitle = await resolveTitleFromSearchEngine(barcode);
       if (searchTitle) {
-        console.log(`[Fallback] Resolved title: "${searchTitle}"`);
+        debugLog(`[Fallback] Resolved title: "${searchTitle}"`);
         
         let result = {
           success: true,
@@ -624,12 +636,12 @@ app.get('/api/lookup/:barcode', async (req, res) => {
             .replace(/\s+/g, ' ')
             .trim();
 
-          console.log(`[Fallback Movie Search] Searching TMDb & OMDb for: "${movieSearchTitle}"`);
+          debugLog(`[Fallback Movie Search] Searching TMDb & OMDb for: "${movieSearchTitle}"`);
           
-          let tmdbSearchRes = await fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(movieSearchTitle)}&api_key=${TMDB_API_KEY}`);
+          let tmdbSearchRes = await fetchWithTimeout(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(movieSearchTitle)}&api_key=${TMDB_API_KEY}`);
           let tmdbSearchData = tmdbSearchRes.ok ? await tmdbSearchRes.json() : null;
           
-          let omdbRes = await fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(movieSearchTitle)}&apikey=${OMDB_API_KEY}`);
+          let omdbRes = await fetchWithTimeout(`https://www.omdbapi.com/?t=${encodeURIComponent(movieSearchTitle)}&apikey=${OMDB_API_KEY}`);
           let omdbData = omdbRes.ok ? await omdbRes.json() : null;
 
           // Retry with first 5 words if no results found
@@ -637,11 +649,11 @@ app.get('/api/lookup/:barcode', async (req, res) => {
             const words = movieSearchTitle.split(' ');
             if (words.length > 5) {
               const truncatedTitle = words.slice(0, 5).join(' ');
-              console.log(`[Fallback Movie Search Retry] No results for full title. Retrying with truncated title: "${truncatedTitle}"`);
+              debugLog(`[Fallback Movie Search Retry] No results for full title. Retrying with truncated title: "${truncatedTitle}"`);
               
               const [retryTmdbRes, retryOmdbRes] = await Promise.all([
-                fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(truncatedTitle)}&api_key=${TMDB_API_KEY}`),
-                fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(truncatedTitle)}&apikey=${OMDB_API_KEY}`)
+                fetchWithTimeout(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(truncatedTitle)}&api_key=${TMDB_API_KEY}`),
+                fetchWithTimeout(`https://www.omdbapi.com/?t=${encodeURIComponent(truncatedTitle)}&apikey=${OMDB_API_KEY}`)
               ]);
               
               if (retryTmdbRes.ok) {
@@ -662,7 +674,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
           let tmdbDetails = null;
           if (tmdbSearchData && tmdbSearchData.results && tmdbSearchData.results.length > 0) {
             const movieId = tmdbSearchData.results[0].id;
-            const tmdbDetailRes = await fetch(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
+            const tmdbDetailRes = await fetchWithTimeout(`https://api.themoviedb.org/3/movie/${movieId}?api_key=${TMDB_API_KEY}&append_to_response=credits`);
             if (tmdbDetailRes.ok) {
               tmdbDetails = await tmdbDetailRes.json();
             }
@@ -745,7 +757,7 @@ app.get('/api/search', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Query parameter "q" is required.' });
   }
 
-  console.log(`[Search API] Searching for "${query}" (type: ${type})`);
+  debugLog(`[Search API] Searching for "${query}" (type: ${type})`);
   
   try {
     const results = [];
@@ -753,7 +765,7 @@ app.get('/api/search', async (req, res) => {
     // 1. Search books (Open Library)
     if (type === 'all' || type === 'book') {
       try {
-        const olRes = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=5`);
+        const olRes = await fetchWithTimeout(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=5`);
         if (olRes.ok) {
           const olData = await olRes.json();
           if (olData.docs) {
@@ -782,7 +794,7 @@ app.get('/api/search', async (req, res) => {
     // 2. Search movies (TMDb)
     if (type === 'all' || type === 'movie') {
       try {
-        const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(query)}&api_key=${TMDB_API_KEY}`);
+        const tmdbRes = await fetchWithTimeout(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(query)}&api_key=${TMDB_API_KEY}`);
         if (tmdbRes.ok) {
           const tmdbData = await tmdbRes.json();
           if (tmdbData.results) {
@@ -812,7 +824,7 @@ app.get('/api/search', async (req, res) => {
     // 3. Search music (MusicBrainz)
     if (type === 'all' || type === 'music') {
       try {
-        const mbRes = await fetch(`https://musicbrainz.org/ws/2/release?query=${encodeURIComponent(query)}&fmt=json&limit=5`, {
+        const mbRes = await fetchWithTimeout(`https://musicbrainz.org/ws/2/release?query=${encodeURIComponent(query)}&fmt=json&limit=5`, {
           headers: {
             'User-Agent': 'AuraScan/1.0.0 (contact@example.com)'
           }
@@ -866,6 +878,6 @@ export default app;
 const isMainModule = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMainModule) {
   app.listen(PORT, () => {
-    console.log(`Server is running at http://localhost:${PORT}`);
+    debugLog(`Server is running at http://localhost:${PORT}`);
   });
 }
