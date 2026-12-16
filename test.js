@@ -1,7 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { sanitizeBarcode, fetchWithTimeout, UPSTREAM_TIMEOUT_MS, SCRAPER_TIMEOUT_MS } from './server.js';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { sanitizeBarcode, fetchWithTimeout, UPSTREAM_TIMEOUT_MS, SCRAPER_TIMEOUT_MS, pruneCache, MAX_CACHE_ENTRIES } from './server.js';
 import app from './server.js';
+
+// Load the REAL pure helpers from public/app.js (top-level functions +
+// globalThis.__aurascanHistoryHelpers) in an isolated vm context with no DOM.
+function loadHistoryHelpers() {
+  const src = readFileSync(new URL('./public/app.js', import.meta.url), 'utf8');
+  const ctx = { globalThis: {}, document: { addEventListener: () => {} } };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  assert.ok(ctx.globalThis.__aurascanHistoryHelpers, 'app.js must expose __aurascanHistoryHelpers');
+  return ctx.globalThis.__aurascanHistoryHelpers;
+}
 
 test('barcode validation and parsing logic', () => {
   assert.strictEqual(sanitizeBarcode('  9780143127741  '), '9780143127741');
@@ -22,14 +35,22 @@ test('history filtering helper logic', () => {
     { title: 'Random Access Memories', barcode: 'mb_123', type: 'music' }
   ];
 
-  const filterHistory = (list, query) => {
-    const q = query.toLowerCase();
-    return list.filter(item => String(item.title || '').toLowerCase().includes(q) || String(item.barcode || '').includes(q));
-  };
+  const { filterHistory } = loadHistoryHelpers();
 
   assert.strictEqual(filterHistory(history, 'dune').length, 1);
   assert.strictEqual(filterHistory(history, 'tmdb_603').length, 1);
   assert.strictEqual(filterHistory(history, 'unknown').length, 0);
+  // empty/whitespace query returns a copy of the full list; non-array expected
+  assert.strictEqual(filterHistory(history, '').length, 3);
+  assert.strictEqual(filterHistory(history, '   ').length, 3);
+  // NB: filterHistory runs in a vm context, so results are cross-realm arrays;
+  // assert on length/contents rather than realm-sensitive deepStrictEqual.
+  assert.strictEqual(filterHistory(null, 'dune').length, 0);
+  assert.strictEqual(filterHistory(undefined, '').length, 0);
+  const copy = filterHistory(history, '');
+  assert.notStrictEqual(copy, history);
+  assert.strictEqual(copy.length, 3);
+  assert.strictEqual(copy[0].title, 'The Matrix');
 });
 
 test('server imports without binding a port', () => {
@@ -45,9 +66,17 @@ test('HTTP endpoints: health, validation, 404 JSON, SPA fallback', async (t) => 
 
   const health = await fetch(`${base}/api/health`);
   assert.strictEqual(health.status, 200);
+  assert.strictEqual(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(health.headers.get('referrer-policy'), 'no-referrer');
+  assert.strictEqual(health.headers.get('x-frame-options'), 'DENY');
   const healthBody = await health.json();
   assert.strictEqual(healthBody.success, true);
   assert.strictEqual(healthBody.status, 'ok');
+
+  const sw = await fetch(`${base}/sw.js`);
+  assert.strictEqual(sw.status, 200);
+  assert.match(sw.headers.get('cache-control') || '', /no-cache/);
+  assert.strictEqual(sw.headers.get('x-content-type-options'), 'nosniff');
 
   const badLookup = await fetch(`${base}/api/lookup/abc`);
   assert.strictEqual(badLookup.status, 400);
@@ -122,4 +151,76 @@ test('fetchWithTimeout constants and abort behaviour', async () => {
     slow.closeAllConnections?.();
     await new Promise((r) => slow.close(r));
   }
+});
+
+test('historyToCSV: header, fields and CSV escaping (quotes/commas/newlines)', () => {
+  const { historyToCSV } = loadHistoryHelpers();
+  const items = [
+    { barcode: '9780143127741', title: 'The "Quoted", Title', creator: 'Smith, Jane', type: 'book', date: 'Dec 15', timestamp: '10:30 AM' },
+    { barcode: 'tmdb_603', title: 'Line1\nLine2', creator: 'C:\r\nDir', type: 'movie', date: 'Dec 14', timestamp: '9:00 PM' },
+    { barcode: 'mb_123', title: 'Plain Title', type: 'music' }
+  ];
+  const csv = historyToCSV(items);
+  const lines = csv.split('\n');
+  assert.strictEqual(lines[0], 'Barcode,Title,Creator,Type,Date,Time');
+  assert.strictEqual(lines[1], '9780143127741,"The ""Quoted"", Title","Smith, Jane",book,Dec 15,10:30 AM');
+  // Row 2 contains an embedded newline + CRLF inside quoted fields: raw output must keep them escaped inside quotes.
+  assert.ok(csv.includes('"Line1\nLine2"'));
+  assert.ok(csv.includes('"C:\r\nDir"'));
+  assert.ok(csv.includes('tmdb_603'));
+  // header + 3 rows, but row 2 embeds LF (splits 1->2) + CRLF (splits +1 again) => 6 segments
+  assert.strictEqual(csv.split('\n').length, 6);
+  // Missing fields render as empty cells (no 'undefined'/'null' leaks)
+  assert.ok(csv.includes('mb_123,Plain Title,,music,,'));
+  assert.ok(!csv.includes('undefined') && !csv.includes('null'));
+});
+
+test('history export: empty filtered list is a graceful no-op (header-only CSV, empty JSON)', () => {
+  const { filterHistory, historyToCSV, historyToJSON } = loadHistoryHelpers();
+  const history = [
+    { barcode: '9780441172719', title: 'Dune', type: 'book' }
+  ];
+  const filtered = filterHistory(history, 'no-such-item');
+  assert.strictEqual(filtered.length, 0);
+  assert.strictEqual(historyToCSV(filtered), 'Barcode,Title,Creator,Type,Date,Time');
+  assert.strictEqual(historyToCSV([]), 'Barcode,Title,Creator,Type,Date,Time');
+  assert.strictEqual(historyToCSV(null), 'Barcode,Title,Creator,Type,Date,Time');
+  assert.strictEqual(historyToJSON([]), '[]');
+  assert.strictEqual(historyToJSON(null), '[]');
+  const json = historyToJSON(history);
+  assert.strictEqual(JSON.parse(json).length, 1);
+  assert.strictEqual(JSON.parse(json)[0].title, 'Dune');
+});
+
+test('pruneCache caps persisted cache at 500, pruning oldest by timestamp', () => {
+  assert.strictEqual(MAX_CACHE_ENTRIES, 500);
+  assert.strictEqual(typeof pruneCache, 'function');
+
+  // At/under cap: untouched (same reference)
+  const small = { a: { title: 'A' }, b: { title: 'B' } };
+  assert.strictEqual(pruneCache(small, 500), small);
+  assert.deepStrictEqual(pruneCache(null), {});
+  assert.deepStrictEqual(pruneCache(undefined), {});
+
+  // Over cap with timestamps: oldest pruned first, newest kept
+  const timed = {};
+  for (let i = 0; i < 600; i++) {
+    timed[`k${i}`] = { title: `Item ${i}`, timestamp: i * 1000 };
+  }
+  const pruned = pruneCache(timed, 500);
+  assert.strictEqual(Object.keys(pruned).length, 500);
+  assert.ok(!pruned.k0 && !pruned.k99, 'oldest 100 entries must be removed');
+  assert.ok(pruned.k100 && pruned.k599, 'newest 500 entries must be kept');
+  assert.strictEqual(Object.keys(timed).length, 600, 'input must not be mutated');
+
+  // Over cap without timestamps: earliest-inserted pruned (safe fallback)
+  const untimed = {};
+  for (let i = 0; i < 10; i++) untimed[`u${i}`] = { title: `U${i}` };
+  const prunedUntimed = pruneCache(untimed, 3);
+  assert.deepStrictEqual(Object.keys(prunedUntimed), ['u7', 'u8', 'u9']);
+
+  // Default cap is 500 for a 501-entry cache
+  const big = {};
+  for (let i = 0; i < 501; i++) big[`b${i}`] = { timestamp: i };
+  assert.strictEqual(Object.keys(pruneCache(big)).length, 500);
 });

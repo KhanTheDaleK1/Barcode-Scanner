@@ -1,5 +1,36 @@
 /* AuraScan — Client Application Logic */
 
+// Pure, testable history helpers (exposed on globalThis for tests).
+function filterHistory(items, query) {
+  const list = Array.isArray(items) ? items : [];
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return list.slice();
+  return list.filter((item) =>
+    String(item?.title ?? '').toLowerCase().includes(q) ||
+    String(item?.barcode ?? '').toLowerCase().includes(q)
+  );
+}
+
+function escapeCSVField(value) {
+  const s = String(value ?? '');
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function historyToCSV(items) {
+  const list = Array.isArray(items) ? items : [];
+  const header = 'Barcode,Title,Creator,Type,Date,Time';
+  const rows = list.map((item) => [
+    item?.barcode, item?.title, item?.creator, item?.type, item?.date, item?.timestamp
+  ].map(escapeCSVField).join(','));
+  return [header, ...rows].join('\n');
+}
+
+function historyToJSON(items) {
+  return JSON.stringify(Array.isArray(items) ? items : [], null, 2);
+}
+
+globalThis.__aurascanHistoryHelpers = { filterHistory, historyToCSV, historyToJSON };
+
 document.addEventListener('DOMContentLoaded', () => {
   // Elements
   const startScanBtn = document.getElementById('start-scan-btn');
@@ -36,6 +67,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const historyList = document.getElementById('history-list');
   const historyEmptyMsg = document.getElementById('history-empty-msg');
   const clearHistoryBtn = document.getElementById('clear-history-btn');
+  const exportCsvBtn = document.getElementById('export-csv-btn');
+  const exportJsonBtn = document.getElementById('export-json-btn');
+  const historySearchInput = document.getElementById('history-search-input');
   
   const installBtn = document.getElementById('install-btn');
   const pwaStatus = document.getElementById('pwa-status');
@@ -570,18 +604,25 @@ document.addEventListener('DOMContentLoaded', () => {
     renderHistory(searchInput ? searchInput.value.trim() : '');
   }
 
+  function setExportVisibility(visible) {
+    [exportCsvBtn, exportJsonBtn].forEach(btn => {
+      if (!btn) return;
+      btn.classList.toggle('hidden', !visible);
+    });
+  }
+
   function renderHistory(filter = '') {
-    const filteredHistory = filter
-      ? history.filter(item => String(item.title || '').toLowerCase().includes(filter.toLowerCase()) || String(item.barcode || '').includes(filter))
-      : history;
+    const filteredHistory = filterHistory(history, filter);
 
     if (filteredHistory.length === 0) {
       historyList.innerHTML = filter ? '<li class="history-empty">No matching items found.</li>' : '<li class="history-empty" id="history-empty-msg">No recently scanned items.</li>';
       clearHistoryBtn.classList.add('hidden');
+      setExportVisibility(false);
       return;
     }
 
     clearHistoryBtn.classList.remove('hidden');
+    setExportVisibility(true);
     historyList.innerHTML = '';
 
     filteredHistory.forEach((item) => {
@@ -645,6 +686,39 @@ document.addEventListener('DOMContentLoaded', () => {
       resetDetailsPanel();
     }
   });
+
+  // History export (respects the active search filter; no-op when empty)
+  function downloadHistory(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportFilteredHistory(kind) {
+    const query = historySearchInput ? historySearchInput.value.trim() : '';
+    const filtered = filterHistory(history, query);
+    if (filtered.length === 0) return;
+    if (kind === 'json') {
+      downloadHistory(historyToJSON(filtered), 'aurascan-history.json', 'application/json');
+    } else {
+      downloadHistory(historyToCSV(filtered), 'aurascan-history.csv', 'text/csv;charset=utf-8');
+    }
+  }
+
+  if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => exportFilteredHistory('csv'));
+  if (exportJsonBtn) exportJsonBtn.addEventListener('click', () => exportFilteredHistory('json'));
+
+  if (historySearchInput) {
+    historySearchInput.addEventListener('input', () => {
+      renderHistory(historySearchInput.value.trim());
+    });
+  }
 
   // Event Listeners
   startScanBtn.addEventListener('click', () => {

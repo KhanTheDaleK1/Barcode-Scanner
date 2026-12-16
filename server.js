@@ -54,14 +54,57 @@ if (fs.existsSync(CACHE_FILE)) {
   }
 }
 
-// Helper to save cache to disk
+// Cap the persisted cache so cache.json cannot grow without bound.
+// Entries carry no timestamp field today, so when present we prune by the
+// entry's timestamp/cachedAt/fetchedAt (oldest first); entries without one
+// fall back to insertion order (object key order). Safe no-op at/under cap.
+const MAX_CACHE_ENTRIES = 500;
+
+function pruneCache(input, maxEntries = MAX_CACHE_ENTRIES) {
+  const obj = input && typeof input === 'object' ? input : {};
+  const keys = Object.keys(obj);
+  if (keys.length <= maxEntries || maxEntries < 0) return obj;
+  const timestampOf = (entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    for (const field of ['timestamp', 'cachedAt', 'fetchedAt']) {
+      const v = entry[field];
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      if (typeof v === 'string') {
+        const parsed = Date.parse(v);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+    }
+    return null;
+  };
+  const ranked = keys.map((key, index) => {
+    const ts = timestampOf(obj[key]);
+    return { key, index, ts: ts === null ? -Infinity : ts };
+  });
+  // Oldest (or earliest-inserted, untimestamped) first.
+  ranked.sort((a, b) => (a.ts === b.ts ? a.index - b.index : a.ts - b.ts));
+  const removeCount = keys.length - maxEntries;
+  const toRemove = new Set(ranked.slice(0, removeCount).map((r) => r.key));
+  const pruned = {};
+  for (const key of keys) {
+    if (!toRemove.has(key)) pruned[key] = obj[key];
+  }
+  return pruned;
+}
+
+// Helper to save cache to disk (pruned to MAX_CACHE_ENTRIES)
 function saveCache() {
   try {
+    cache = pruneCache(cache);
     fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 2), 'utf8');
   } catch (err) {
     console.error('Failed to save cache file:', err);
   }
 }
+
+export { pruneCache, MAX_CACHE_ENTRIES };
+
+// Enforce the persisted-cache cap on load as well as on save.
+cache = pruneCache(cache);
 
 // Search engine scraping fallback to get product title from barcode
 async function resolveTitleFromSearchEngine(barcode) {
@@ -183,6 +226,10 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
+  // Service worker must bypass HTTP cache so updates are picked up promptly.
+  if (req.path === '/sw.js') {
+    res.setHeader('Cache-Control', 'no-cache');
+  }
   next();
 });
 
