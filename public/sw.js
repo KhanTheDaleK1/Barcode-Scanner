@@ -1,5 +1,5 @@
-const CACHE_NAME = 'aurascan-v2';
-const RUNTIME_CACHE = 'aurascan-runtime-v2';
+const CACHE_NAME = 'aurascan-v3';
+const RUNTIME_CACHE = 'aurascan-runtime-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -16,7 +16,7 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('[Service Worker] Pre-caching offline assets v2');
+      console.log('[Service Worker] Pre-caching offline assets v3');
       return cache.addAll(ASSETS_TO_CACHE);
     }).then(() => self.skipWaiting())
   );

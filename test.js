@@ -192,6 +192,24 @@ test('history export: empty filtered list is a graceful no-op (header-only CSV, 
   assert.strictEqual(JSON.parse(json)[0].title, 'Dune');
 });
 
+test('styles.css defines .small-input for the history search input (regression)', () => {
+  const css = readFileSync(new URL('./public/styles.css', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8');
+  // index.html uses class="small-input" on #history-search-input; the rule must exist or the input renders unstyled
+  assert.match(html, /id="history-search-input"[^>]*class="small-input"|class="small-input"[^>]*id="history-search-input"/);
+  const rule = css.match(/\.small-input\s*\{([^}]*)\}/);
+  assert.ok(rule, 'styles.css must define a .small-input rule');
+  assert.match(rule[1], /border-radius/);
+  assert.match(rule[1], /background/);
+  assert.match(rule[1], /font-size/);
+  // History header (search + export/clear buttons) must wrap instead of overflowing at narrow widths
+  assert.match(css, /\.history-card\s+\.card-header\s*\{[^}]*flex-wrap:\s*wrap/);
+  // Service worker cache bumped so precached styles.css clients receive the fix
+  const sw = readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /aurascan-v3/);
+  assert.match(sw, /aurascan-runtime-v3/);
+});
+
 test('pruneCache caps persisted cache at 500, pruning oldest by timestamp', () => {
   assert.strictEqual(MAX_CACHE_ENTRIES, 500);
   assert.strictEqual(typeof pruneCache, 'function');
