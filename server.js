@@ -1,16 +1,22 @@
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const TMDB_API_KEY = 'd08472ce6060f87031d77b5f6fc08c9e';
-const OMDB_API_KEY = '8657ba09';
+const TMDB_API_KEY = process.env.TMDB_API_KEY || '';
+const OMDB_API_KEY = process.env.OMDB_API_KEY || '';
+
+export function sanitizeBarcode(input) {
+  if (typeof input !== 'string') return '';
+  const barcode = input.trim();
+  if (barcode.startsWith('tmdb_') || barcode.startsWith('mb_')) return barcode;
+  return barcode.replace(/[^0-9]/g, '');
+}
 
 // Setup cache directory and file
 const CACHE_DIR = path.join(__dirname, 'data');
@@ -155,17 +161,24 @@ async function resolveTitleFromSearchEngine(barcode) {
   return null;
 }
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
+});
+
 // Serve static files from the 'public' directory
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/health', (req, res) => {
+  res.json({ success: true, status: 'ok', timestamp: new Date().toISOString() });
+});
 
 // API route for barcode lookup
 app.get('/api/lookup/:barcode', async (req, res) => {
-  let barcode = req.params.barcode.trim();
-  const isCustomId = barcode.startsWith('tmdb_') || barcode.startsWith('mb_');
-  if (!isCustomId) {
-    barcode = barcode.replace(/[^0-9]/g, '');
-  }
+  let barcode = sanitizeBarcode(req.params.barcode);
 
   if (!barcode) {
     return res.status(400).json({ success: false, error: 'Invalid identifier format.' });
@@ -628,7 +641,7 @@ app.get('/api/lookup/:barcode', async (req, res) => {
               
               const [retryTmdbRes, retryOmdbRes] = await Promise.all([
                 fetch(`https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(truncatedTitle)}&api_key=${TMDB_API_KEY}`),
-                fetch(`http://www.omdbapi.com/?t=${encodeURIComponent(truncatedTitle)}&apikey=${OMDB_API_KEY}`)
+                fetch(`https://www.omdbapi.com/?t=${encodeURIComponent(truncatedTitle)}&apikey=${OMDB_API_KEY}`)
               ]);
               
               if (retryTmdbRes.ok) {
@@ -837,11 +850,22 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
-// Serve public/index.html for any other route (SPA fallback)
-app.use((req, res) => {
+// Unknown API routes must return JSON 404, not the SPA shell
+app.use('/api', (req, res) => {
+  res.status(404).json({ success: false, error: 'API route not found.' });
+});
+
+// Serve public/index.html for any other GET route (SPA fallback)
+app.use((req, res, next) => {
+  if (req.method !== 'GET') return next();
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running at http://localhost:${PORT}`);
-});
+export default app;
+
+const isMainModule = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMainModule) {
+  app.listen(PORT, () => {
+    console.log(`Server is running at http://localhost:${PORT}`);
+  });
+}

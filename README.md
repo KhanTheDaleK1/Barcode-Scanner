@@ -7,6 +7,13 @@ A premium, progressive web app (PWA) barcode scanner for books, movies, CDs, vin
 - **Advanced History Search**: Added a real-time filterable search bar to the "Scanning History" panel, allowing users to quickly find previously scanned items by title or barcode.
 - **Enhanced Reliability**: Implemented comprehensive testing in `test.js` covering both barcode sanitization and the new history filtering logic, verified with `npm test`.
 
+## Security Hardening (Iteration 1 of 4-phase evolution)
+- **API keys removed from source**: `TMDB_API_KEY` and `OMDB_API_KEY` are now read from environment variables (see `.env.example`). Keys previously committed to git history must be considered compromised — **rotate them** at TMDB/OMDb before deploying.
+- **TLS verification restored**: removed the global `NODE_TLS_REJECT_UNAUTHORIZED=0` bypass; all upstream calls (including the OMDb retry path) use HTTPS.
+- **XSS hardening**: dynamic fields rendered via `innerHTML` in `public/app.js` are HTML-escaped, offer/outbound links are restricted to `http(s)://`, and prices/ratings tolerate non-numeric API values.
+- **API correctness**: unknown `/api/*` routes return JSON 404 (not the SPA shell), `GET /api/health` added, response hardening headers set, JSON body limit 1 MB.
+- **Dependencies**: Express updated to 5.3.0; `npm audit` reports 0 vulnerabilities. GitHub Actions CI runs `npm run check` + audit on push/PR.
+
 ## Tech Stack
 - **Backend**: Node.js & Express (API Proxy, Rate-Limiting Mitigation, Disk Caching)
 - **Frontend**: Vanilla HTML5, CSS3, & ES Modules
@@ -25,6 +32,8 @@ A premium, progressive web app (PWA) barcode scanner for books, movies, CDs, vin
 │   │   ├── icon.svg       # Scalable SVG master logo
 │   │   ├── icon-192.png   # PWA Launcher icon 192x192
 │   │   ├── icon-512.png   # PWA Launcher icon 512x512
+│   │   ├── icon-maskable-192.png  # Maskable PWA icon 192x192
+│   │   ├── icon-maskable-512.png  # Maskable PWA icon 512x512
 │   ├── app.js             # PWA initialization, camera handling, audio, history (with filter)
 │   ├── index.html         # Main web page structure & layout (updated UI)
 │   ├── manifest.json      # PWA App Manifest
@@ -35,19 +44,31 @@ A premium, progressive web app (PWA) barcode scanner for books, movies, CDs, vin
 └── test.js                # Unit tests
 ```
 
+## Environment Variables
+| Variable | Required | Description |
+|---|---|---|
+| `TMDB_API_KEY` | For movie lookups | [TMDb API key](https://www.themoviedb.org/settings/api) — get one from TMDB settings |
+| `OMDB_API_KEY` | For movie ratings enrichment | [OMDb API key](https://www.omdbapi.com/apikey.aspx) |
+| `PORT` | No (default `3000`) | Port the Express server listens on |
+
+Copy `.env.example` values into your shell/deployment environment. **Never commit real keys.** Without keys, book/music lookups still work; movie enrichment is skipped gracefully.
+
 ## Running the Application Locally
+Requires Node.js >= 18.
 1. **Install Dependencies**:
    ```bash
    npm install
    ```
-2. **Start the Server**:
+2. **Configure Keys** (optional): export `TMDB_API_KEY` / `OMDB_API_KEY` in your shell.
+3. **Start the Server**:
    ```bash
    npm start
    ```
-   The application will be live at `http://localhost:3000`.
-3. **Run Tests**:
+   The application will be live at `http://localhost:3000`. Health check: `GET /api/health`.
+4. **Run Tests / Checks**:
    ```bash
-   npm test
+   npm test        # node --test suite (barcode sanitization, history filter, HTTP endpoints on an ephemeral port)
+   npm run check   # node --check on server.js, public/app.js, public/sw.js + npm test
    ```
 
 ## Features Walkthrough

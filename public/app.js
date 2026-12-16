@@ -47,6 +47,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let deferredInstallPrompt = null;
   let audioContext = null;
 
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+  const formatPrice = (price) => {
+    const n = Number(price);
+    return Number.isFinite(n) ? n.toFixed(2) : 'N/A';
+  };
+
   // Initialize App
   initPWA();
   renderHistory();
@@ -281,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
     scanStatusText.textContent = 'Searching...';
 
     try {
-      const response = await fetch(`/api/lookup/${barcode}`);
+      const response = await fetch(`/api/lookup/${encodeURIComponent(barcode)}`);
       const data = await response.json();
 
       if (response.ok && data.success) {
@@ -334,7 +342,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const mediaBackdrop = document.getElementById('media-backdrop');
     if (mediaBackdrop) {
       if (data.type === 'movie' && data.extra && data.extra.backdrop) {
-        mediaBackdrop.style.backgroundImage = `url('${data.extra.backdrop}')`;
+        const backdropUrl = String(data.extra.backdrop).replace(/['"()\\\s]/g, '');
+        mediaBackdrop.style.backgroundImage = backdropUrl.startsWith('https://') ? `url("${backdropUrl}")` : '';
         mediaBackdrop.classList.add('active');
       } else {
         mediaBackdrop.style.backgroundImage = '';
@@ -366,18 +375,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const ext = data.extra;
       let html = '';
       if (ext.pages) {
-        html += `<div class="meta-field"><span class="meta-label">Pages</span><span class="meta-value">${ext.pages} pages</span></div>`;
+        html += `<div class="meta-field"><span class="meta-label">Pages</span><span class="meta-value">${escapeHtml(ext.pages)} pages</span></div>`;
       }
       if (ext.subjects && ext.subjects.length > 0) {
         html += `<div class="meta-field"><span class="meta-label">Subjects</span>
           <div class="subjects-list">
-            ${ext.subjects.map(s => `<span class="subject-tag">${s}</span>`).join('')}
+            ${ext.subjects.map(s => `<span class="subject-tag">${escapeHtml(s)}</span>`).join('')}
           </div>
         </div>`;
       }
-      if (ext.openLibraryUrl) {
+      if (ext.openLibraryUrl && /^https?:\/\//i.test(String(ext.openLibraryUrl))) {
         html += `<div class="meta-field" style="margin-top:0.75rem">
-          <a href="${ext.openLibraryUrl}" target="_blank" rel="noopener" class="btn btn-secondary btn-small" style="display:inline-flex">View on Open Library</a>
+          <a href="${escapeHtml(ext.openLibraryUrl)}" target="_blank" rel="noopener" class="btn btn-secondary btn-small" style="display:inline-flex">View on Open Library</a>
         </div>`;
       }
       dynamicExtraInfo.innerHTML = html;
@@ -388,47 +397,48 @@ document.addEventListener('DOMContentLoaded', () => {
       // Render meta badges (Content Rating, Runtime, ratings)
       html += `<div class="meta-badges-row">`;
       if (ext.rated && ext.rated !== 'N/A') {
-        html += `<span class="meta-badge">Rated: ${ext.rated}</span>`;
+        html += `<span class="meta-badge">Rated: ${escapeHtml(ext.rated)}</span>`;
       }
       if (ext.runtime) {
-        html += `<span class="meta-badge">${ext.runtime}</span>`;
+        html += `<span class="meta-badge">${escapeHtml(ext.runtime)}</span>`;
       }
       if (ext.tmdbRating) {
-        html += `<span class="meta-badge rating-badge">★ ${ext.tmdbRating.toFixed(1)} (TMDb)</span>`;
+        const rating = Number(ext.tmdbRating);
+        html += `<span class="meta-badge rating-badge">★ ${Number.isFinite(rating) ? rating.toFixed(1) : escapeHtml(ext.tmdbRating)} (TMDb)</span>`;
       }
       if (ext.imdbRating) {
-        html += `<span class="meta-badge rating-badge imdb">★ ${ext.imdbRating} (IMDb)</span>`;
+        html += `<span class="meta-badge rating-badge imdb">★ ${escapeHtml(ext.imdbRating)} (IMDb)</span>`;
       }
       // Check Rotten Tomatoes
       const rtRating = ext.ratings?.find(r => r.Source === 'Rotten Tomatoes')?.Value;
       if (rtRating) {
-        html += `<span class="meta-badge rating-badge rt">🍅 ${rtRating}</span>`;
+        html += `<span class="meta-badge rating-badge rt">🍅 ${escapeHtml(rtRating)}</span>`;
       }
       html += `</div>`;
-      
+
       // Genres
       if (ext.genres && ext.genres.length > 0) {
         html += `<div class="meta-field" style="margin-top: 0.75rem">
           <span class="meta-label">Genres</span>
           <div class="subjects-list">
-            ${ext.genres.map(g => `<span class="subject-tag">${g}</span>`).join('')}
+            ${ext.genres.map(g => `<span class="subject-tag">${escapeHtml(g)}</span>`).join('')}
           </div>
         </div>`;
       }
-      
+
       // Cast List
       if (ext.cast && ext.cast.length > 0) {
         html += `<div class="meta-field" style="margin-top: 0.75rem">
           <span class="meta-label">Cast</span>
-          <span class="meta-value">${ext.cast.join(', ')}</span>
+          <span class="meta-value">${escapeHtml(ext.cast.join(', '))}</span>
         </div>`;
       }
-      
+
       // Box Office
       if (ext.boxOffice && ext.boxOffice !== 'N/A') {
         html += `<div class="meta-field" style="margin-top: 0.75rem">
           <span class="meta-label">Box Office</span>
-          <span class="meta-value">${ext.boxOffice}</span>
+          <span class="meta-value">${escapeHtml(ext.boxOffice)}</span>
         </div>`;
       }
 
@@ -436,11 +446,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (ext.offers && ext.offers.length > 0) {
         html += `<h4 style="margin-top: 1.25rem">Available Offers</h4><div class="offers-list">`;
         ext.offers.forEach(o => {
+          const offerLink = /^https?:\/\//i.test(String(o.link || '')) ? escapeHtml(o.link) : '#';
           html += `
             <div class="offer-item">
-              <span class="offer-merchant">${o.merchant}</span>
-              <span class="offer-price">$${o.price.toFixed(2)}</span>
-              <a href="${o.link}" target="_blank" rel="noopener" class="offer-link">Buy &rarr;</a>
+              <span class="offer-merchant">${escapeHtml(o.merchant)}</span>
+              <span class="offer-price">$${formatPrice(o.price)}</span>
+              <a href="${offerLink}" target="_blank" rel="noopener" class="offer-link">Buy &rarr;</a>
             </div>
           `;
         });
@@ -452,11 +463,12 @@ document.addEventListener('DOMContentLoaded', () => {
       // Show offers/buying links for general products
       let html = `<h4>Available Offers</h4><div class="offers-list">`;
       data.extra.offers.forEach(o => {
+        const offerLink = /^https?:\/\//i.test(String(o.link || '')) ? escapeHtml(o.link) : '#';
         html += `
           <div class="offer-item">
-            <span class="offer-merchant">${o.merchant}</span>
-            <span class="offer-price">$${o.price.toFixed(2)}</span>
-            <a href="${o.link}" target="_blank" rel="noopener" class="offer-link">Buy &rarr;</a>
+            <span class="offer-merchant">${escapeHtml(o.merchant)}</span>
+            <span class="offer-price">$${formatPrice(o.price)}</span>
+            <a href="${offerLink}" target="_blank" rel="noopener" class="offer-link">Buy &rarr;</a>
           </div>
         `;
       });
@@ -486,7 +498,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </svg>
         </div>
         <h3>Lookup Failed</h3>
-        <p>${message}</p>
+        <p>${escapeHtml(message)}</p>
         ${actionButtonHtml}
       </div>
     `;
@@ -559,8 +571,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderHistory(filter = '') {
-    const filteredHistory = filter 
-      ? history.filter(item => item.title.toLowerCase().includes(filter.toLowerCase()) || item.barcode.includes(filter))
+    const filteredHistory = filter
+      ? history.filter(item => String(item.title || '').toLowerCase().includes(filter.toLowerCase()) || String(item.barcode || '').includes(filter))
       : history;
 
     if (filteredHistory.length === 0) {
@@ -585,10 +597,10 @@ document.addEventListener('DOMContentLoaded', () => {
       li.innerHTML = `
         <div class="history-media-icon">${emoji}</div>
         <div class="history-info">
-          <span class="history-title">${item.title}</span>
+          <span class="history-title">${escapeHtml(item.title)}</span>
           <span class="history-meta">
-            <span>${item.creator !== 'N/A' ? item.creator : item.type.toUpperCase()}</span>
-            <span>${item.date} • ${item.timestamp}</span>
+            <span>${escapeHtml(item.creator && item.creator !== 'N/A' ? item.creator : String(item.type || 'item').toUpperCase())}</span>
+            <span>${escapeHtml(item.date)} • ${escapeHtml(item.timestamp)}</span>
           </span>
         </div>
         <button class="history-delete-btn" title="Remove scan">
@@ -755,17 +767,17 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (item.type === 'movie') emoji = '🎬';
 
       let imgHtml = `<div class="result-search-fallback">${emoji}</div>`;
-      if (item.thumbnail) {
-        imgHtml = `<img class="result-search-img" src="${item.thumbnail}" alt="${item.title}">`;
+      if (item.thumbnail && /^https?:\/\//i.test(String(item.thumbnail))) {
+        imgHtml = `<img class="result-search-img" src="${escapeHtml(item.thumbnail)}" alt="${escapeHtml(item.title)}">`;
       }
 
       li.innerHTML = `
         ${imgHtml}
         <div class="result-search-info">
-          <span class="result-search-title">${item.title}</span>
-          <span class="result-search-creator">${item.creator} • ${item.publishedDate}</span>
+          <span class="result-search-title">${escapeHtml(item.title)}</span>
+          <span class="result-search-creator">${escapeHtml(item.creator)} • ${escapeHtml(item.publishedDate)}</span>
         </div>
-        <span class="result-search-source badge badge-outline">${item.source}</span>
+        <span class="result-search-source badge badge-outline">${escapeHtml(item.source)}</span>
       `;
 
       li.addEventListener('click', async () => {
